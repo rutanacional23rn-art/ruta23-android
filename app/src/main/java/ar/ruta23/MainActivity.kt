@@ -2,8 +2,12 @@ package ar.ruta23
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
 import android.os.Build
 import android.os.Bundle
 import android.widget.*
@@ -50,12 +54,35 @@ class MainActivity : Activity() {
 
     private fun compartir() {
         val bmp = imagen ?: return
-        val f = File(cacheDir, "ruta23.png")
-        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val uri = FileProvider.getUriForFile(this, "ar.ruta23.files", f)
-        val i = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(Intent.createChooser(i, "Compartir"))
+        try {
+            val uri = guardar(bmp)
+            val i = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            i.clipData = ClipData.newUri(contentResolver, "Ruta 23", uri)
+            startActivity(Intent.createChooser(i, "Compartir"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "No se pudo guardar: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Android 10 o superior: queda en la galería, carpeta Pictures/Ruta23.
+    private fun guardar(bmp: Bitmap): Uri {
+        val nombre = "ruta23_${System.currentTimeMillis()}.jpg"
+        if (Build.VERSION.SDK_INT < 29) {
+            val f = File(cacheDir, nombre)
+            f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            return FileProvider.getUriForFile(this, "ar.ruta23.files", f)
+        }
+        val datos = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, nombre)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Ruta23")
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, datos)
+            ?: error("la galería no respondió")
+        contentResolver.openOutputStream(uri)!!.use { bmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        Toast.makeText(this, "Imagen guardada en la galería (Ruta23)", Toast.LENGTH_SHORT).show()
+        return uri
     }
 
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
